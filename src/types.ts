@@ -26,6 +26,8 @@ export type {
   TouchpadMouseSettings,
   AudioGuardSettings,
   BatteryPowerSettings,
+  BtWiredBridgeSettings,
+  BtWiredBridgeStatus,
   ThemeMode,
   AppSettings,
   PollingRateTarget,

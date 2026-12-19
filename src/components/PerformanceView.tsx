@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  Bluetooth,
   Gauge,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Sliders,
   Square,
   Trash2,
+  Usb,
   Vibrate,
   Volume2,
 } from 'lucide-react';
 import {
+  AppSettings,
+  BtWiredBridgeStatus,
   ControllerDeviceInfo,
   ControllerInputState,
   ControllerProfile,
@@ -26,7 +31,10 @@ interface PerformanceViewProps {
   activeDevice: ControllerDeviceInfo | null;
   profile: ControllerProfile;
   inputState: ControllerInputState | null;
+  settings: AppSettings;
+  btWiredStatus: BtWiredBridgeStatus;
   onChangeProfile: (next: ControllerProfile) => void;
+  onUpdateSettings: (partial: Partial<AppSettings>) => void;
 }
 
 const POLLING_OPTIONS: {
@@ -107,7 +115,10 @@ export const PerformanceView: React.FC<PerformanceViewProps> = React.memo(({
   activeDevice,
   profile,
   inputState,
+  settings,
+  btWiredStatus,
   onChangeProfile,
+  onUpdateSettings,
 }) => {
   const [pollStatus, setPollStatus] = useState<PollingRateStatus | null>(null);
   const [pollBusy, setPollBusy] = useState(false);
@@ -319,6 +330,126 @@ export const PerformanceView: React.FC<PerformanceViewProps> = React.memo(({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Section 1.5: Bluetooth -> Virtual Wired USB DualSense Bridge (USB/IP + HidHide + 500Hz) */}
+      <div className="fluent-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[14px] font-semibold text-white flex items-center gap-2">
+              <Bluetooth className="w-4 h-4 text-[#60cdff]" /> 蓝牙模拟有线 USB 模式（虚拟有线 DualSense）
+            </h3>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              通过本地 <span className="font-mono text-zinc-200">USB/IP</span> 内核虚拟总线，让 Windows 与所有游戏把蓝牙连接的 DualSense 直接识别为原生有线 USB 手柄（支持原生 PS5 键位、自适应扳机与 500Hz 稳定回报）
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {btWiredStatus.active ? (
+              <FluentBadge tone="success">
+                <Usb className="w-3.5 h-3.5" /> 虚拟有线已挂载 (Port {btWiredStatus.virtualPort ?? 0} · {btWiredStatus.pollingRateHz}Hz)
+              </FluentBadge>
+            ) : btWiredStatus.attaching ? (
+              <FluentBadge tone="accent">正在挂载虚拟 USB 设备...</FluentBadge>
+            ) : btWiredStatus.usbipAvailable ? (
+              <FluentBadge tone="neutral">USB/IP 驱动就绪（拔线连蓝牙后自动激活）</FluentBadge>
+            ) : (
+              <FluentBadge tone="caution">未检测到 usbip-win2 驱动</FluentBadge>
+            )}
+            <FluentToggle
+              checked={settings.btWiredBridge?.enabled ?? true}
+              onChange={(checked) =>
+                onUpdateSettings({
+                  btWiredBridge: {
+                    ...(settings.btWiredBridge ?? { enabled: true, pollingRateHz: 500, useHidHide: true }),
+                    enabled: checked,
+                  },
+                })
+              }
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+          <div className="lg:col-span-7 grid grid-cols-3 gap-2">
+            {(
+              [
+                { hz: 250 as const, label: '250 Hz', interval: '4.0 ms', desc: '省电稳妥' },
+                { hz: 500 as const, label: '500 Hz', interval: '2.0 ms', badge: '蓝牙推荐', desc: '流畅低抖动甜点' },
+                { hz: 1000 as const, label: '1000 Hz', interval: '1.0 ms', desc: '高速轮询' },
+              ]
+            ).map((opt) => {
+              const curHz = settings.btWiredBridge?.pollingRateHz ?? 500;
+              const active = curHz === opt.hz;
+              return (
+                <button
+                  key={opt.hz}
+                  onClick={() =>
+                    onUpdateSettings({
+                      btWiredBridge: {
+                        ...(settings.btWiredBridge ?? { enabled: true, pollingRateHz: 500, useHidHide: true }),
+                        pollingRateHz: opt.hz,
+                      },
+                    })
+                  }
+                  disabled={!(settings.btWiredBridge?.enabled ?? true)}
+                  className={`relative p-3 rounded-[6px] border text-left transition cursor-pointer disabled:opacity-45 ${
+                    active
+                      ? 'bg-[#60cdff]/12 border-[#60cdff]/55'
+                      : 'bg-white/[0.025] border-white/[0.06] hover:bg-white/[0.05]'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#60cdff]" />
+                  )}
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-sm font-semibold font-mono text-white">{opt.label}</span>
+                    {opt.badge && <FluentBadge tone="accent">{opt.badge}</FluentBadge>}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#60cdff] mt-0.5">{opt.interval}</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lg:col-span-5 fluent-subcard p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-medium text-white flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-[#6ccb5f]" /> HidHide 自动隐藏原蓝牙设备
+                </div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">
+                  {btWiredStatus.hidHideAvailable
+                    ? btWiredStatus.hidHidden
+                      ? '已隐藏原蓝牙手柄，游戏仅识别唯一虚拟有线设备'
+                      : 'HidHide 已就绪（激活桥接时自动防双输入）'
+                    : '未安装 HidHide（开启可能出现游戏内双输入）'}
+                </div>
+              </div>
+              <FluentToggle
+                checked={settings.btWiredBridge?.useHidHide ?? true}
+                disabled={!btWiredStatus.hidHideAvailable || !(settings.btWiredBridge?.enabled ?? true)}
+                onChange={(checked) =>
+                  onUpdateSettings({
+                    btWiredBridge: {
+                      ...(settings.btWiredBridge ?? { enabled: true, pollingRateHz: 500, useHidHide: true }),
+                      useHidHide: checked,
+                    },
+                  })
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] pt-2 border-t border-white/[0.06] text-zinc-400 font-mono">
+              <span>桥接统计：IN {btWiredStatus.rxCount} / OUT {btWiredStatus.txCount}</span>
+              <span>{btWiredStatus.usbipAvailable ? 'usbip-win2 ✓' : 'usbip-win2 ✗'}</span>
+            </div>
+          </div>
+        </div>
+
+        {btWiredStatus.lastError && (
+          <div className="text-xs text-[#ff99a4]">桥接状态提示：{btWiredStatus.lastError}</div>
+        )}
       </div>
 
       {/* Section 2: Haptics / Rumble Lab + Speaker & Headphone Hardware */}

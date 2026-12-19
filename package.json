@@ -1,7 +1,7 @@
 {
   "name": "dualsense-studio",
   "productName": "DualSense Studio",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "Razer Synapse-style manager & diagnostic suite for Sony DualSense (PS5) controllers over USB & Bluetooth",
   "author": "DualSense Studio",
   "main": "dist-electron/main.js",

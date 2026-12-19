@@ -61,18 +61,11 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
   { id: 'profiles', label: '配置与设置', icon: FolderOpen },
 ];
 
-function resolveEffectiveTheme(mode: ThemeMode): 'dark' | 'light' {
-  if (mode === 'light') return 'light';
-  if (mode === 'dark') return 'dark';
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
-
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [inputState, setInputState] = useState<ControllerInputState | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [testerLocked, setTesterLocked] = useState(false);
-  const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>('dark');
 
   const mainRef = useRef<HTMLElement | null>(null);
   const activeTabRef = useRef<NavTab>('dashboard');
@@ -101,21 +94,11 @@ export default function App() {
   const processInputRef = useRef(processInput);
   processInputRef.current = processInput;
 
-  // Apply Win11 Light / Dark theme cleanly to <html data-theme="...">
-  const themeMode: ThemeMode = snapshot?.settings.themeMode || 'dark';
+  // Sync effective theme directly from Windows nativeTheme (snapshot.resolvedTheme)
+  const resolvedTheme: 'dark' | 'light' = snapshot?.resolvedTheme ?? 'dark';
   useEffect(() => {
-    const apply = () => {
-      const eff = resolveEffectiveTheme(themeMode);
-      setResolvedTheme(eff);
-      document.documentElement.dataset.theme = eff;
-    };
-    apply();
-    if (themeMode === 'system') {
-      const mq = window.matchMedia('(prefers-color-scheme: light)');
-      mq.addEventListener('change', apply);
-      return () => mq.removeEventListener('change', apply);
-    }
-  }, [themeMode]);
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -397,6 +380,7 @@ export default function App() {
                   profiles={snapshot.profiles}
                   activeProfile={activeProfile}
                   micMuted={snapshot.micMuted}
+                  btWiredStatus={snapshot.btWiredStatus}
                   onSelectDevice={handleSelectDevice}
                   onRefreshDevices={handleRefreshDevices}
                   onSelectProfile={handleSelectProfile}
@@ -427,7 +411,10 @@ export default function App() {
                   activeDevice={activeDevice}
                   profile={activeProfile}
                   inputState={inputState}
+                  settings={snapshot.settings}
+                  btWiredStatus={snapshot.btWiredStatus}
                   onChangeProfile={handleUpdateProfile}
+                  onUpdateSettings={handleUpdateSettings}
                 />
               )}
 

@@ -274,11 +274,33 @@ export interface BatteryPowerSettings {
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
+export interface BtWiredBridgeSettings {
+  enabled: boolean;
+  pollingRateHz: 250 | 500 | 1000;
+  useHidHide: boolean;
+}
+
+export interface BtWiredBridgeStatus {
+  usbipAvailable: boolean;
+  hidHideAvailable: boolean;
+  enabled: boolean;
+  active: boolean;
+  attaching: boolean;
+  pollingRateHz: 250 | 500 | 1000;
+  busId: string;
+  virtualPort: number | null;
+  hidHidden: boolean;
+  rxCount: number;
+  txCount: number;
+  lastError: string | null;
+}
+
 export interface AppSettings {
   minimizeToTray: boolean;
   autoApplyProfile: boolean;
   micMuteButtonEnabled: boolean;
   themeMode: ThemeMode;
+  themeUserChosen?: boolean;
   activeProfileId: string;
   selectedDeviceId: string | null;
   autoProfileEnabled: boolean;
@@ -287,6 +309,7 @@ export interface AppSettings {
   touchpadMouse: TouchpadMouseSettings;
   audioGuard: AudioGuardSettings;
   batteryPower: BatteryPowerSettings;
+  btWiredBridge: BtWiredBridgeSettings;
 }
 
 export type PollingRateTarget = 'default' | 125 | 250 | 500 | 1000;
@@ -312,4 +335,6 @@ export interface AppSnapshot {
   touchpadMousePaused: boolean;
   btIdleSeconds: number;
   micMuted: boolean;
+  resolvedTheme: 'dark' | 'light';
+  btWiredStatus: BtWiredBridgeStatus;
 }

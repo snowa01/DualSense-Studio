@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import HID from 'node-hid';
+import { BtBridgeSourceInfo, VIRTUAL_USB_SERIAL } from './btWiredBridge';
 import {
   BatteryState,
   ButtonStates,
@@ -61,6 +62,7 @@ interface ManagedController {
   dirtyHardware: boolean;
   lastMuteBtnDown: boolean;
   lastMutePressAt: number;
+  featureReports: Map<number, Buffer>;
 }
 
 function defaultCalibration(): ImuCalibration {
@@ -184,6 +186,41 @@ export class DualSenseManager extends EventEmitter {
   private startTime = Date.now();
   private initialScanDone = false;
   private destroyed = false;
+  private btRawListener: ((deviceId: string, data: Buffer) => void) | null = null;
+
+  public setBluetoothRawListener(cb: ((deviceId: string, data: Buffer) => void) | null): void {
+    this.btRawListener = cb;
+  }
+
+  public getPureBluetoothBridgeSource(): (BtBridgeSourceInfo & { id: string }) | null {
+    for (const ctrl of this.controllers.values()) {
+      if (ctrl.info.connection !== 'bluetooth') continue;
+      // Do not spawn a virtual USB bridge if the exact same physical controller is already plugged in via USB!
+      const hasUsbPeer =
+        ctrl.info.macAddress &&
+        ctrl.info.macAddress !== '未知' &&
+        Array.from(this.controllers.values()).some(
+          (o) => o.info.connection === 'usb' && o.info.macAddress === ctrl.info.macAddress
+        );
+      if (hasUsbPeer) continue;
+      return {
+        id: ctrl.info.id,
+        isEdge: ctrl.info.isEdge,
+        hidPath: ctrl.info.path,
+        featureReports: ctrl.featureReports,
+      };
+    }
+    return null;
+  }
+
+  public sendRawCommonToBluetooth(common: Uint8Array): void {
+    for (const ctrl of this.controllers.values()) {
+      if (ctrl.info.connection === 'bluetooth') {
+        this.writeCommonReport(ctrl, common);
+        return;
+      }
+    }
+  }
 
   public start(initialProfile: ControllerProfile, autoApply = true): void {
     this.activeProfile = initialProfile;
@@ -371,7 +408,10 @@ export class DualSenseManager extends EventEmitter {
           d.vendorId === SONY_VID &&
           (d.productId === DUALSENSE_PID || d.productId === DUALSENSE_EDGE_PID) &&
           (d.usagePage === undefined || d.usagePage === 1) &&
-          (d.usage === undefined || d.usage === 5)
+          (d.usage === undefined || d.usage === 5) &&
+          // Never open our own USB/IP virtual wired DualSense bridge (prevents loopback!)
+          (d.serialNumber || '').toUpperCase() !== VIRTUAL_USB_SERIAL &&
+          !/dsstudiovusb/i.test(d.path || '')
       );
     } catch {
       return;
@@ -398,10 +438,12 @@ export class DualSenseManager extends EventEmitter {
         let firmwareBuildDate = '未知';
         let hardwareVersion = '未知';
         let updateVersion = 0x0630;
+        const featureReports = new Map<number, Buffer>();
 
         // Feature Report 0x05: IMU Calibration + Switches Bluetooth to Extended 0x31 Mode
         try {
           const f05 = Buffer.from(hid.getFeatureReport(0x05, 41));
+          featureReports.set(0x05, f05);
           calibration = parseCalibrationReport(f05);
         } catch {
           // non-fatal
@@ -410,6 +452,7 @@ export class DualSenseManager extends EventEmitter {
         // Feature Report 0x09: MAC Address
         try {
           const f09 = Buffer.from(hid.getFeatureReport(0x09, 20));
+          featureReports.set(0x09, f09);
           if (f09.length >= 7) {
             macAddress = Array.from(f09.subarray(1, 7))
               .reverse()
@@ -429,6 +472,7 @@ export class DualSenseManager extends EventEmitter {
         // Feature Report 0x20: Firmware & Hardware Info
         try {
           const f20 = Buffer.from(hid.getFeatureReport(0x20, 64));
+          featureReports.set(0x20, f20);
           if (f20.length >= 46) {
             const dateStr = f20.subarray(1, 12).toString('ascii').replace(/\0/g, '').trim();
             const timeStr = f20.subarray(12, 20).toString('ascii').replace(/\0/g, '').trim();
@@ -482,6 +526,7 @@ export class DualSenseManager extends EventEmitter {
           dirtyHardware: true,
           lastMuteBtnDown: false,
           lastMutePressAt: 0,
+          featureReports,
         };
 
         hid.on('data', (data: Buffer) => {
@@ -638,6 +683,11 @@ export class DualSenseManager extends EventEmitter {
     const reportId = data[0];
     let payloadOffset = -1;
     let minimalBt = false;
+
+    // Immediately forward raw Bluetooth HID packets to the virtual USB/IP wired bridge (0ms latency)
+    if (ctrl.info.connection === 'bluetooth' && this.btRawListener) {
+      this.btRawListener(ctrl.info.id, data);
+    }
 
     if (ctrl.info.connection === 'usb' && reportId === 0x01 && data.length >= 64) {
       payloadOffset = 1;

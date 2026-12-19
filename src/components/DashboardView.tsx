@@ -17,7 +17,7 @@ import {
   Vibrate,
   Wifi,
 } from 'lucide-react';
-import { ControllerDeviceInfo, ControllerInputState, ControllerProfile } from '../types';
+import { BtWiredBridgeStatus, ControllerDeviceInfo, ControllerInputState, ControllerProfile } from '../types';
 import { ControllerSVG } from './ControllerSVG';
 import { FluentBadge, PageHeader } from './FluentUI';
 
@@ -29,6 +29,7 @@ interface DashboardViewProps {
   profiles: ControllerProfile[];
   activeProfile: ControllerProfile;
   micMuted: boolean;
+  btWiredStatus?: BtWiredBridgeStatus;
   onSelectDevice: (id: string) => void;
   onRefreshDevices: () => void;
   onSelectProfile: (id: string) => void;
@@ -51,6 +52,7 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
   profiles,
   activeProfile,
   micMuted,
+  btWiredStatus,
   onSelectDevice,
   onRefreshDevices,
   onSelectProfile,
@@ -149,6 +151,10 @@ export const DashboardView: React.FC<DashboardViewProps> = React.memo(({
                     {activeDevice.connection === 'usb' ? (
                       <>
                         <Usb className="w-3 h-3" /> USB 有线
+                      </>
+                    ) : btWiredStatus?.active ? (
+                      <>
+                        <Bluetooth className="w-3 h-3" /> 蓝牙 · 模拟有线 {btWiredStatus.pollingRateHz}Hz
                       </>
                     ) : (
                       <>

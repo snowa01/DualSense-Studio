@@ -7,6 +7,7 @@ import {
   getAudioDspStatus,
   openApoDeviceSelector,
 } from './hid/audioDsp';
+import { BtWiredBridge } from './hid/btWiredBridge';
 import { DualSenseManager } from './hid/dualsenseManager';
 import {
   applyUsbPollingRate,
@@ -32,6 +33,8 @@ let isQuitting = false;
 const manager = new DualSenseManager();
 const winHelper = new WinHelper();
 const touchpadMouse = new TouchpadMouseEngine();
+const btWiredBridge = new BtWiredBridge();
+let btBridgeSyncInFlight = false;
 
 let autoProfileMatchedRuleId: string | null = null;
 let lowBatteryNotified = false;
@@ -47,7 +50,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   minimizeToTray: true,
   autoApplyProfile: true,
   micMuteButtonEnabled: true,
-  themeMode: 'dark',
+  themeMode: 'system',
+  themeUserChosen: false,
   activeProfileId: BUILT_IN_PROFILES[0].id,
   selectedDeviceId: null,
   autoProfileEnabled: true,
@@ -72,6 +76,11 @@ const DEFAULT_SETTINGS: AppSettings = {
     lowBatteryAlertEnabled: true,
     lowBatteryThreshold: 20,
     btIdleOffMinutes: 15,
+  },
+  btWiredBridge: {
+    enabled: true,
+    pollingRateHz: 500,
+    useHidHide: true,
   },
 };
 
@@ -132,6 +141,14 @@ function loadStore(): void {
         ...DEFAULT_SETTINGS.batteryPower,
         ...(rawSettings.batteryPower || {}),
       },
+      btWiredBridge: {
+        ...DEFAULT_SETTINGS.btWiredBridge,
+        ...(rawSettings.btWiredBridge || {}),
+      },
+      // Automatically follow Windows Light/Dark mode unless user explicitly chose a manual override
+      themeMode: rawSettings.themeUserChosen
+        ? (rawSettings.themeMode || 'system')
+        : 'system',
     };
     if (!store.profiles.some((p) => p.id === store.settings.activeProfileId)) {
       store.settings.activeProfileId = store.profiles[0].id;
@@ -216,7 +233,38 @@ function getSnapshot(): AppSnapshot {
     touchpadMousePaused: isTouchpadMousePaused(),
     btIdleSeconds: btIdle ? btIdle.idleSeconds : 0,
     micMuted: currentMicMuted,
+    resolvedTheme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+    btWiredStatus: btWiredBridge.getStatus(),
   };
+}
+
+async function syncBtWiredBridge(forceRestart = false): Promise<void> {
+  if (btBridgeSyncInFlight) return;
+  btBridgeSyncInFlight = true;
+  try {
+    const cfg = store.settings.btWiredBridge;
+    btWiredBridge.configure(cfg.enabled, cfg.pollingRateHz, cfg.useHidHide);
+    const btSource = manager.getPureBluetoothBridgeSource();
+
+    if (!cfg.enabled || !btSource) {
+      if (btWiredBridge.getStatus().active || btWiredBridge.getStatus().attaching) {
+        await btWiredBridge.stop();
+      }
+      broadcastSnapshot(false);
+      return;
+    }
+
+    if (forceRestart && btWiredBridge.getStatus().active) {
+      await btWiredBridge.stop();
+    }
+
+    if (!btWiredBridge.getStatus().active) {
+      await btWiredBridge.start(btSource);
+    }
+    broadcastSnapshot(false);
+  } finally {
+    btBridgeSyncInFlight = false;
+  }
 }
 
 async function syncMicMuteFromWindows(): Promise<void> {
@@ -356,7 +404,7 @@ function createTray(): void {
 }
 
 function createWindow(): void {
-  nativeTheme.themeSource = store.settings.themeMode || 'dark';
+  nativeTheme.themeSource = store.settings.themeMode || 'system';
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -563,12 +611,24 @@ function registerIpcHandlers(): void {
       batteryPower: partial.batteryPower
         ? { ...store.settings.batteryPower, ...partial.batteryPower }
         : store.settings.batteryPower,
+      btWiredBridge: partial.btWiredBridge
+        ? { ...store.settings.btWiredBridge, ...partial.btWiredBridge }
+        : store.settings.btWiredBridge,
+      themeUserChosen: partial.themeMode
+        ? partial.themeMode !== 'system'
+        : store.settings.themeUserChosen,
     };
     if (typeof partial.autoApplyProfile === 'boolean') {
       manager.setAutoApplyOnConnect(partial.autoApplyProfile);
     }
     if (partial.themeMode) {
       nativeTheme.themeSource = partial.themeMode;
+    }
+    if (partial.btWiredBridge) {
+      const rateOrHideChanged =
+        partial.btWiredBridge.pollingRateHz !== undefined ||
+        partial.btWiredBridge.useHidHide !== undefined;
+      syncBtWiredBridge(rateOrHideChanged);
     }
     if (typeof partial.micMuteButtonEnabled === 'boolean') {
       if (partial.micMuteButtonEnabled) {
@@ -730,8 +790,30 @@ if (!gotSingleInstanceLock) {
     createWindow();
     createTray();
 
+    nativeTheme.on('updated', () => {
+      broadcastSnapshot(false);
+    });
+
+    manager.setBluetoothRawListener((_id, data) => {
+      btWiredBridge.pushBluetoothInput(data);
+    });
+
+    btWiredBridge.on('usbOutputReport', (common: Uint8Array) => {
+      manager.sendRawCommonToBluetooth(common);
+    });
+
+    btWiredBridge.on('statusChanged', (st) => {
+      winHelper.setPaceIntervalMs(st.active ? Math.max(1, Math.round(1000 / st.pollingRateHz)) : 0);
+      broadcastSnapshot(false);
+    });
+
+    winHelper.on('paceTick', () => {
+      btWiredBridge.tickPacer();
+    });
+
     manager.on('devicesChanged', () => {
       broadcastSnapshot();
+      syncBtWiredBridge(false);
       if (store.settings.micMuteButtonEnabled) {
         setTimeout(() => syncMicMuteFromWindows(), 350);
       }
@@ -849,6 +931,7 @@ if (!gotSingleInstanceLock) {
     flushSaveStore();
     if (btIdleTimer) clearInterval(btIdleTimer);
     touchpadMouse.reset(winHelper);
+    btWiredBridge.stop().catch(() => {});
     winHelper.stop();
     manager.stop();
   });

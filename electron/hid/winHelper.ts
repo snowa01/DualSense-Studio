@@ -357,10 +357,47 @@ public class DsWinHelper {
     }
   }
 
+  [DllImport("winmm.dll")]
+  private static extern uint timeBeginPeriod(uint period);
+  [DllImport("winmm.dll")]
+  private static extern uint timeEndPeriod(uint period);
+
+  private static volatile int PaceIntervalMs = 0;
+
   public static void Run() {
     Console.OutputEncoding = Encoding.UTF8;
     Console.InputEncoding = Encoding.UTF8;
+    timeBeginPeriod(1);
     Emit("READY");
+
+    // Precision multimedia-timer pacer thread for Bluetooth -> Virtual Wired USB (250/500/1000Hz)
+    var paceThread = new Thread(() => {
+      var sw = Stopwatch.StartNew();
+      double nextTickMs = 0;
+      while (true) {
+        int iv = PaceIntervalMs;
+        if (iv <= 0) {
+          nextTickMs = 0;
+          Thread.Sleep(25);
+          continue;
+        }
+        double now = sw.Elapsed.TotalMilliseconds;
+        if (nextTickMs <= 0 || now - nextTickMs > 50) nextTickMs = now;
+        double wait = nextTickMs - now;
+        if (wait >= 1.5) {
+          Thread.Sleep((int)Math.Floor(wait - 0.5));
+          continue;
+        }
+        while (sw.Elapsed.TotalMilliseconds < nextTickMs) {
+          Thread.SpinWait(40);
+        }
+        nextTickMs += iv;
+        Emit("P");
+      }
+    });
+    paceThread.IsBackground = true;
+    paceThread.Priority = ThreadPriority.AboveNormal;
+    paceThread.Start();
 
     // Foreground window monitor thread
     var fgThread = new Thread(() => {
@@ -450,6 +487,11 @@ public class DsWinHelper {
           string reqId = rest.Substring(0, sp);
           bool target = rest.Substring(sp + 1).Trim() == "1";
           Emit("RESP " + reqId + " " + SetMicMuteJson(target));
+        }
+      } else if (line.StartsWith("PACE ")) {
+        int ms;
+        if (int.TryParse(line.Substring(5).Trim(), out ms)) {
+          PaceIntervalMs = Math.Max(0, Math.Min(16, ms));
         }
       } else if (line == "QUIT") {
         break;
@@ -557,6 +599,12 @@ Add-Type -TypeDefinition $code -Language CSharp
   public sendRightClick(): void {
     if (this.ready && this.proc) {
       this.proc.stdin.write('RD\nRU\n');
+    }
+  }
+
+  public setPaceIntervalMs(ms: number): void {
+    if (this.ready && this.proc) {
+      this.proc.stdin.write(`PACE ${Math.max(0, Math.min(16, Math.round(ms)))}\n`);
     }
   }
 
@@ -670,6 +718,10 @@ Add-Type -TypeDefinition $code -Language CSharp
   private handleLine(line: string): void {
     const clean = line.replace(/^\uFEFF/, '').trim();
     if (!clean) return;
+    if (clean === 'P') {
+      this.emit('paceTick');
+      return;
+    }
     if (clean === 'READY') {
       this.ready = true;
       this.emit('ready');

@@ -243,27 +243,27 @@ export const ProfilesView: React.FC<ProfilesViewProps> = React.memo(({
 
         <FluentSettingRow
           icon={
-            (settings.themeMode || 'dark') === 'light' ? (
+            (settings.themeMode || 'system') === 'light' ? (
               <Sun className="w-4 h-4" />
-            ) : (settings.themeMode || 'dark') === 'system' ? (
+            ) : (settings.themeMode || 'system') === 'system' ? (
               <Monitor className="w-4 h-4" />
             ) : (
               <Moon className="w-4 h-4" />
             )
           }
-          title="应用主题模式（白天 / 夜晚）"
-          description="同步切换 Windows 11 原生浅色 / 深色 Mica 材质与界面配色"
+          title="应用主题模式（默认自动跟随系统）"
+          description="启动时自动读取 Windows 11 当前白天/夜晚主题，系统切换时同步刷新"
           control={
             <div className="flex items-center gap-1.5">
               {(
                 [
-                  { id: 'dark', label: '夜晚深色', icon: Moon },
-                  { id: 'light', label: '白天浅色', icon: Sun },
                   { id: 'system', label: '跟随系统', icon: Monitor },
+                  { id: 'light', label: '白天浅色', icon: Sun },
+                  { id: 'dark', label: '夜晚深色', icon: Moon },
                 ] as { id: ThemeMode; label: string; icon: React.ComponentType<{ className?: string }> }[]
               ).map((opt) => {
                 const Icon = opt.icon;
-                const active = (settings.themeMode || 'dark') === opt.id;
+                const active = (settings.themeMode || 'system') === opt.id;
                 return (
                   <button
                     key={opt.id}

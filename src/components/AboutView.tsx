@@ -78,7 +78,7 @@ export const AboutView: React.FC = React.memo(() => {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-semibold text-white">DualSense Studio</h2>
-              <FluentBadge tone="accent">v2.2.1</FluentBadge>
+              <FluentBadge tone="accent">v2.3.0</FluentBadge>
               <FluentBadge tone="neutral">Windows 11 Fluent 2</FluentBadge>
             </div>
             <p className="text-xs text-zinc-400 mt-1">

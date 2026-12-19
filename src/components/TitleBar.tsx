@@ -20,7 +20,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({ subtitle }) => {
         <span className="text-[12.5px] font-semibold text-zinc-100 tracking-[-0.01em]">
           DualSense Studio
         </span>
-        <span className="text-[10.5px] text-zinc-400 font-normal">v2.2.1</span>
+        <span className="text-[10.5px] text-zinc-400 font-normal">v2.3.0</span>
         {subtitle && (
           <>
             <span className="text-zinc-600 text-xs">·</span>
